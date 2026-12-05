@@ -1,6 +1,6 @@
 /*
- * CSE331 Phase II - user level wrappers for the stride system calls.
- * TODO(Person 2): verify numbers match include/asm-i386/unistd.h.
+- CSE331 Phase II - user level wrappers for the stride system calls.
+- TODO(Person 2): verify numbers match include/asm-i386/unistd.h.
  */
 #ifndef _STRIDE_USER_H
 #define _STRIDE_USER_H
