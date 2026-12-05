@@ -1,0 +1,8 @@
+# derleme çıktıları / geçici dosyalar
+*.o
+*.ko
+*.log
+*.rej
+*.orig.bak
+__pycache__/
+results/

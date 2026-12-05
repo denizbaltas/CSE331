@@ -1,0 +1,3 @@
+# Kernel kaynaklari ve patch dosyalari Linux VM icin her zaman LF olmali
+* text=auto eol=lf
+*.png binary

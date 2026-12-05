@@ -1,0 +1,226 @@
+diff -ruN '--exclude=stride_syscalls.c' orig/include/linux/sched.h linux/include/linux/sched.h
+--- orig/include/linux/sched.h	2026-12-05 17:29:26.774937900 +0300
++++ linux/include/linux/sched.h	2026-12-05 17:29:40.620290300 +0300
+@@ -415,9 +415,35 @@
+ 
+ /* journalling filesystem info */
+ 	void *journal_info;
++
++/*
++ * CSE331 Phase II - Stride scheduling.
++ * Appended at the END of task_struct on purpose: entry.S accesses the
++ * first fields of task_struct through hard-coded offsets, so nothing may
++ * be inserted before them.
++ */
++	int tickets;			/* 1..STRIDE_MAX_TICKETS, random at fork */
++	unsigned long stride;		/* STRIDE_MULTIPLIER / tickets */
++	unsigned long long pass;	/* virtual time; lowest pass runs next */
++	/* TODO(Person 3 - Part C): add instrumentation fields here, e.g.
++	 *   unsigned long sched_dispatches;   times switched onto the CPU
++	 *   unsigned long sched_wait_start;   jiffies when it became runnable
++	 *   unsigned long sched_wait_total;   total jiffies spent waiting
++	 * and initialise them in stride_init_task() (kernel/sched.c). */
+ };
+ 
+ /*
++ * CSE331 Phase II - Stride scheduling
++ */
++#define STRIDE_MULTIPLIER	120000UL	/* multiplier_int */
++#define STRIDE_MAX_TICKETS	100
++
++extern int stride_enabled;		/* 1: stride governs every process */
++extern void stride_init_task(struct task_struct *p);	/* called by do_fork() */
++extern void stride_tick(struct task_struct *p);		/* called every timer tick */
++extern int stride_set_enabled(int on);	/* switch on/off, returns old state */
++
++/*
+  * Per process flags
+  */
+ #define PF_ALIGNWARN	0x00000001	/* Print alignment warning msgs */
+@@ -510,6 +536,9 @@
+     blocked:		{{0}},						\
+     alloc_lock:		SPIN_LOCK_UNLOCKED,				\
+     journal_info:	NULL,						\
++    tickets:		STRIDE_MAX_TICKETS,				\
++    stride:		STRIDE_MULTIPLIER / STRIDE_MAX_TICKETS,		\
++    pass:		0,						\
+ }
+ 
+ 
+diff -ruN '--exclude=stride_syscalls.c' orig/kernel/fork.c linux/kernel/fork.c
+--- orig/kernel/fork.c	2026-12-05 17:29:26.510767900 +0300
++++ linux/kernel/fork.c	2026-12-05 17:30:14.709868200 +0300
+@@ -700,6 +700,10 @@
+ 	if (p->pid == 0 && current->pid != 0)
+ 		goto bad_fork_cleanup;
+ 
++	/* CSE331: random tickets (1..100), stride, pass - always, even if
++	 * the stride scheduler is currently disabled. */
++	stride_init_task(p);
++
+ 	p->run_list.next = NULL;
+ 	p->run_list.prev = NULL;
+ 
+diff -ruN '--exclude=stride_syscalls.c' orig/kernel/sched.c linux/kernel/sched.c
+--- orig/kernel/sched.c	2026-12-05 17:29:26.379545500 +0300
++++ linux/kernel/sched.c	2026-12-05 17:30:13.031523000 +0300
+@@ -125,6 +125,83 @@
+ 
+ #endif
+ 
++/*
++ * ===================================================================
++ * CSE331 Phase II - Stride scheduler (Part A)
++ *
++ *  - Every task gets 1..100 tickets when it is created (stride_init_task),
++ *    whether or not the stride scheduler is enabled.
++ *  - stride = STRIDE_MULTIPLIER / tickets.
++ *  - One quantum = one timer tick. Each tick the running task is charged
++ *    pass += stride and a reschedule is requested (stride_tick).
++ *  - schedule() picks the runnable task with the smallest pass; on a
++ *    tie the lower PID wins.
++ *  - When stride_enabled is set, sched_setscheduler() has no effect.
++ *  - A task that enters the run queue (new child or woken sleeper) gets
++ *    pass = max(pass, stride_global_pass). Without this, a task that slept
++ *    for a long time would come back with a tiny pass and hog the CPU
++ *    until it "caught up" (Waldspurger's global-pass idea).
++ * ===================================================================
++ */
++int stride_enabled = 0;
++static unsigned long long stride_global_pass = 0; /* pass of last chosen task */
++static unsigned long stride_seed = 0x2f6b9a13UL;
++
++/*
++ * Small LCG mixed with the TSC and jiffies. get_random_bytes() can NOT be
++ * used here: the first tasks (init, kswapd, ...) are forked before the
++ * random driver is initialised, so it would crash at boot.
++ */
++static unsigned long stride_random(void)
++{
++	stride_seed = stride_seed * 1103515245UL + 12345UL;
++	stride_seed ^= (unsigned long) get_cycles() ^ jiffies;
++	return (stride_seed >> 8) & 0x7fffffUL;
++}
++
++void stride_init_task(struct task_struct *p)
++{
++	p->tickets = (int)(stride_random() % STRIDE_MAX_TICKETS) + 1;
++	p->stride = STRIDE_MULTIPLIER / p->tickets;
++	p->pass = 0;	/* raised to stride_global_pass when it is enqueued */
++	/* TODO(Person 3 - Part C): reset per-task instrumentation fields. */
++}
++
++/* Called from update_process_times() (timer interrupt) for p->pid != 0. */
++void stride_tick(struct task_struct *p)
++{
++	p->pass += p->stride;	/* the quantum has been consumed */
++	p->need_resched = 1;	/* pick the lowest pass again */
++}
++
++/*
++ * Switch the stride scheduler on/off and return the previous state.
++ * When it is switched on, every pass is reset to 0 so that all tasks
++ * start the experiment on equal terms.
++ * Lock order matches setscheduler(): tasklist_lock, then runqueue_lock.
++ */
++int stride_set_enabled(int on)
++{
++	struct task_struct *p;
++	int old;
++
++	read_lock_irq(&tasklist_lock);
++	spin_lock(&runqueue_lock);
++	old = stride_enabled;
++	if (on && !old) {
++		for_each_task(p)
++			p->pass = 0;
++		stride_global_pass = 0;
++	}
++	stride_enabled = on ? 1 : 0;
++	spin_unlock(&runqueue_lock);
++	read_unlock_irq(&tasklist_lock);
++
++	current->need_resched = 1;
++	return old;
++}
++/* ====================== end of stride core ======================== */
++
+ void scheduling_functions_start_here(void) { }
+ 
+ /*
+@@ -328,6 +405,9 @@
+  */
+ static inline void add_to_runqueue(struct task_struct * p)
+ {
++	/* Stride: a newcomer / woken sleeper may not lag behind the others */
++	if (stride_enabled && p->pass < stride_global_pass)
++		p->pass = stride_global_pass;
+ 	list_add_tail(&p->run_list, &runqueue_head);
+ 	nr_running++;
+ }
+@@ -603,6 +683,30 @@
+ 	 */
+ 	next = idle_task(this_cpu);
+ 	c = -1000;
++
++	/*
++	 * Stride scheduling: smallest pass wins, lower PID breaks ties.
++	 * The idle task (pid 0) is never a candidate; it only runs when
++	 * the run queue is empty (next stays idle_task).
++	 */
++	if (stride_enabled) {
++		struct task_struct *best = NULL;
++
++		list_for_each(tmp, &runqueue_head) {
++			p = list_entry(tmp, struct task_struct, run_list);
++			if (!p->pid || !can_schedule(p, this_cpu))
++				continue;
++			if (!best || p->pass < best->pass ||
++			    (p->pass == best->pass && p->pid < best->pid))
++				best = p;
++		}
++		if (best) {
++			next = best;
++			stride_global_pass = best->pass;
++		}
++		goto stride_picked;	/* no goodness(), no counter recalculation */
++	}
++
+ 	list_for_each(tmp, &runqueue_head) {
+ 		p = list_entry(tmp, struct task_struct, run_list);
+ 		if (can_schedule(p, this_cpu)) {
+@@ -625,6 +729,11 @@
+ 		goto repeat_schedule;
+ 	}
+ 
++stride_picked:
++	/* TODO(Person 3 - Part C): instrumentation hook, e.g.
++	 *   if (next != prev) next->sched_dispatches++;
++	 * plus waiting-time bookkeeping (works for BOTH schedulers). */
++
+ 	/*
+ 	 * from this point on nothing can prevent us from
+ 	 * switching to the next task, save this fact in
+@@ -941,6 +1050,10 @@
+ 	struct task_struct *p;
+ 	int retval;
+ 
++	/* Stride governs every process: sched_setscheduler() has no effect */
++	if (stride_enabled)
++		return 0;
++
+ 	retval = -EINVAL;
+ 	if (!param || pid < 0)
+ 		goto out_nounlock;
+diff -ruN '--exclude=stride_syscalls.c' orig/kernel/timer.c linux/kernel/timer.c
+--- orig/kernel/timer.c	2026-12-05 17:29:26.644234300 +0300
++++ linux/kernel/timer.c	2026-12-05 17:30:13.872893600 +0300
+@@ -599,6 +599,8 @@
+ 
+ 	update_one_process(p, user_tick, system, cpu);
+ 	if (p->pid) {
++		if (stride_enabled)
++			stride_tick(p);		/* CSE331: charge one quantum */
+ 		if (--p->counter <= 0) {
+ 			p->counter = 0;
+ 			/*
