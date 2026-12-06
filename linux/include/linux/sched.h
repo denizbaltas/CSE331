@@ -425,11 +425,10 @@ struct task_struct {
 	int tickets;			/* 1..STRIDE_MAX_TICKETS, random at fork */
 	unsigned long stride;		/* STRIDE_MULTIPLIER / tickets */
 	unsigned long long pass;	/* virtual time; lowest pass runs next */
-	/* TODO(Person 3 - Part C): add instrumentation fields here, e.g.
-	 *   unsigned long sched_dispatches;   times switched onto the CPU
-	 *   unsigned long sched_wait_start;   jiffies when it became runnable
-	 *   unsigned long sched_wait_total;   total jiffies spent waiting
-	 * and initialise them in stride_init_task() (kernel/sched.c). */
+	/* Part C instrumentation (both schedulers; updated in kernel/sched.c) */
+	unsigned long sched_dispatches;	/* times switched onto the CPU */
+	unsigned long sched_wait_start;	/* jiffies when it last left the CPU while runnable */
+	unsigned long sched_wait_total;	/* total jiffies spent runnable but not running */
 };
 
 /*
