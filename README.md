@@ -6,7 +6,7 @@ Bu repo, Linux 2.4.27 kernel'ine **Stride scheduling** eklediğimiz dönem proje
 |---|---|---|---|
 | **A** | Stride scheduler çekirdeği | 1. kişi | ✅ **Tamamlandı, VM'de test edildi** |
 | **B** | `set_stride` / `get_ticket` system call'ları, wrapper'lar, test programı | 2. kişi | ⬜ İskelet hazır |
-| **C** | Ölçüm (instrumentation), deneyler, grafikler, rapor | 3. kişi | ⬜ İskelet hazır |
+| **C** | Ölçüm (instrumentation), deneyler, grafikler, rapor | 3. kişi | ✅ **Deneyler ve analiz tamamlandı** (rapor bölümü ekipte) |
 
 Ayrıntılı görev listesi: [docs/TODO.md](docs/TODO.md)
 
@@ -78,6 +78,26 @@ Normal Linux scheduler'ında üç süreç yaklaşık %33'er alırdı. Stride ile
 
 > Test sonrası VM'deki kaynakta `stride_enabled` tekrar **0** yapıldı. Kernel açılışta Linux scheduler ile başlar; stride çalışma anında Part B'nin syscall'ı ile açılacak.
 
+### Part C: ölçüm ve deneyler (3. kişi)
+
+**Instrumentation:** `task_struct`'a `sched_dispatches`, `sched_wait_start`, `sched_wait_total` alanları eklendi ([linux/include/linux/sched.h](linux/include/linux/sched.h)). Sayaçlar `schedule()` içindeki `stride_picked` noktasında ve `add_to_runqueue()` içinde güncellenir, böylece hem Linux hem Stride scheduler'ında çalışır ([linux/kernel/sched.c](linux/kernel/sched.c)). Değişiklikler [patches/partC-instrumentation.patch](patches/partC-instrumentation.patch) içinde.
+
+**`/proc/stride_stats`:** [module/stride_stats.c](module/stride_stats.c) her süreç için `pid tickets stride pass utime stime dispatches wait comm` satırı yazar. Derleme: `gcc -D__KERNEL__ -DMODULE -I/usr/src/kernel-source-2.4.27/include -O2 -c stride_stats.c`, yükleme: `insmod ./stride_stats.o`.
+
+**Karşılaştırma deneyi (Linux vs Stride, 10 süreç, 30 s, 10 tekrar):** [user/loadgen.c](user/loadgen.c) çocukları pipe bariyeriyle aynı anda başlatır ve CPU süresini `ITIMER_VIRTUAL`/`ITIMER_PROF` ile ölçer. Kullanım: `./loadgen 10 30 <0|1> <outdir>` (`1` için root gerekir). Analiz: `python3 analysis/analyze.py results/linux results/stride` (grafikler `analysis/results/figures/`).
+
+**TR01 testleri (test durumu 1: U1 → P1, U2 → P2,P3; test durumu 2: U1 → 4 süreç, U2 → 6 süreç):** süreçler sıradan kullanıcılarla başlatılır ([user/run_tc1.sh](user/run_tc1.sh), [user/run_tc2.sh](user/run_tc2.sh)), scheduler root ile [user/switch.c](user/switch.c) üzerinden değiştirilir, örnekleme `top -n 100 -d 1 -b` ile yapılır. MSE analizi: `python3 analysis/tr01_mse.py analysis/tr01 tc1` (ve `tc2`).
+
+Özet sonuçlar (ayrıntı rapor bölümünde):
+
+| Test | Linux | Stride |
+|---|---|---|
+| Part C karşılaştırması: CPU payı ortalama mutlak hata | 0.15 puan | 0.03 puan |
+| TR01 test durumu 1 (3 süreç), MSE | 8.67 | 3.39 |
+| TR01 test durumu 2 (10 süreç), MSE | 9.85 | 2.84 |
+
+Stride, CPU süresini biletlerle orantılı dağıttı ve iki test durumunda da daha düşük MSE verdi. Mutlak sayılar Apple Silicon üzerinde QEMU emülasyonunda ölçüldü.
+
 ---
 
 ## 4. Sıradaki işler
@@ -93,12 +113,12 @@ Normal Linux scheduler'ında üç süreç yaklaşık %33'er alırdı. Stride ile
 6. VM'de derle, boot et, test çıktısını rapora ekle. Değişiklikleri `patches/partB-syscalls.patch` olarak kaydet.
 
 ### 3. kişi – Part C: Ölçüm ve rapor
-1. [user/loadgen.c](user/loadgen.c): 10 çocuk süreç, `i = (i + 1) % 1000` döngüsü, `getitimer()` ve `get_ticket()` sonuçlarını dosyaya yazar. Çocuklar aynı anda başlamalı (pipe bariyeri).
-2. Kernel instrumentation: `sched.h` ve `sched.c`'deki `TODO(Person 3)` yerleri (dispatch sayısı, bekleme süresi). Bu kod **her iki scheduler'da da** çalışmalı.
-3. [module/stride_stats.c](module/stride_stats.c): `/proc/stride_stats` modülü.
-4. Deneyler: aynı yük hem Linux scheduler (`set_stride(0)`) hem Stride (`set_stride(1)`) ile, birkaç tekrar.
-5. [analysis/analyze.py](analysis/analyze.py): 10 sürecin CPU-time histogramı, beklenen (`tickets / Σtickets`) ve gerçek pay + fark, throughput, ortalama bekleme süresi grafikleri.
-6. Rapor (teorik soruların notları [docs/TODO.md](docs/TODO.md)'de) ve teslim zip'i.
+1. ✅ [user/loadgen.c](user/loadgen.c): 10 çocuk süreç, pipe bariyeri, `ITIMER` ile CPU ölçümü.
+2. ✅ Kernel instrumentation: `sched.h` ve `sched.c` içinde (dispatch sayısı, bekleme süresi), her iki scheduler için.
+3. ✅ [module/stride_stats.c](module/stride_stats.c): `/proc/stride_stats`.
+4. ✅ Deneyler: Linux ve Stride, 10 tekrar; TR01 test durumları 1 ve 2.
+5. ✅ [analysis/analyze.py](analysis/analyze.py) ve [analysis/tr01_mse.py](analysis/tr01_mse.py): grafikler ve MSE tabloları.
+6. ⬜ Rapor (Word) ve teslim zip'i: ekip tarafından tamamlanacak. Teorik soruların notları [docs/TODO.md](docs/TODO.md)'de.
 
 **Test sırası:** Kodlar paralel yazılabilir, ama VM'de test için önce Part A (hazır) → Part B → Part C deneyleri.
 
