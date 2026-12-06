@@ -255,6 +255,12 @@ def design(b):
         "sched_setscheduler() has no effect under stride; and the EINVAL error for an invalid "
         "argument. All seven checks pass on the test VM (Section 3.5)."
     )
+    b.p(
+        "The Part B changes are collected in patches/partB-syscalls.patch. The new system call "
+        "numbers were added to include/asm-i386/unistd.h in the kernel source tree and to "
+        "/usr/include/asm/unistd.h on the test VM, so that the user-level wrappers compile against "
+        "the same numbers."
+    )
 
     b.h("2.3 Instrumentation and measurement tools (Part C)", 2)
     b.p(
@@ -283,6 +289,10 @@ def design(b):
         "processes as ordinary users, switch the scheduler as root, and sample the system with "
         "top -n 100 -d 1 -b. The analysis is done on the host by analysis/analyze.py (Part C) "
         "and analysis/tr01_mse.py (TR01)."
+    )
+    b.p(
+        "The Part C kernel changes are collected in patches/partC-instrumentation.patch, which "
+        "applies to the Part A and Part B tree."
     )
 
 
