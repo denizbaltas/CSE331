@@ -164,7 +164,9 @@ void stride_init_task(struct task_struct *p)
 	p->tickets = (int)(stride_random() % STRIDE_MAX_TICKETS) + 1;
 	p->stride = STRIDE_MULTIPLIER / p->tickets;
 	p->pass = 0;	/* raised to stride_global_pass when it is enqueued */
-	/* TODO(Person 3 - Part C): reset per-task instrumentation fields. */
+	p->sched_dispatches = 0;
+	p->sched_wait_start = jiffies;
+	p->sched_wait_total = 0;
 }
 
 /* Called from update_process_times() (timer interrupt) for p->pid != 0. */
@@ -408,6 +410,7 @@ static inline void add_to_runqueue(struct task_struct * p)
 	/* Stride: a newcomer / woken sleeper may not lag behind the others */
 	if (stride_enabled && p->pass < stride_global_pass)
 		p->pass = stride_global_pass;
+	p->sched_wait_start = jiffies;	/* Part C: runnable from now on */
 	list_add_tail(&p->run_list, &runqueue_head);
 	nr_running++;
 }
@@ -730,9 +733,14 @@ repeat_schedule:
 	}
 
 stride_picked:
-	/* TODO(Person 3 - Part C): instrumentation hook, e.g.
-	 *   if (next != prev) next->sched_dispatches++;
-	 * plus waiting-time bookkeeping (works for BOTH schedulers). */
+	if (next != prev) {
+		if (prev->pid && prev->state == TASK_RUNNING)
+			prev->sched_wait_start = jiffies;
+		if (next->pid) {
+			next->sched_dispatches++;
+			next->sched_wait_total += jiffies - next->sched_wait_start;
+		}
+	}
 
 	/*
 	 * from this point on nothing can prevent us from

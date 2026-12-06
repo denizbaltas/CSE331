@@ -1,0 +1,61 @@
+diff --git a/linux/include/linux/sched.h b/linux/include/linux/sched.h
+index de290c0..e10735a 100644
+--- a/linux/include/linux/sched.h
++++ b/linux/include/linux/sched.h
+@@ -425,11 +425,10 @@ struct task_struct {
+ 	int tickets;			/* 1..STRIDE_MAX_TICKETS, random at fork */
+ 	unsigned long stride;		/* STRIDE_MULTIPLIER / tickets */
+ 	unsigned long long pass;	/* virtual time; lowest pass runs next */
+-	/* TODO(Person 3 - Part C): add instrumentation fields here, e.g.
+-	 *   unsigned long sched_dispatches;   times switched onto the CPU
+-	 *   unsigned long sched_wait_start;   jiffies when it became runnable
+-	 *   unsigned long sched_wait_total;   total jiffies spent waiting
+-	 * and initialise them in stride_init_task() (kernel/sched.c). */
++	/* Part C instrumentation (both schedulers; updated in kernel/sched.c) */
++	unsigned long sched_dispatches;	/* times switched onto the CPU */
++	unsigned long sched_wait_start;	/* jiffies when it last left the CPU while runnable */
++	unsigned long sched_wait_total;	/* total jiffies spent runnable but not running */
+ };
+ 
+ /*
+diff --git a/linux/kernel/sched.c b/linux/kernel/sched.c
+index a6811af..84d3560 100644
+--- a/linux/kernel/sched.c
++++ b/linux/kernel/sched.c
+@@ -164,7 +164,9 @@ void stride_init_task(struct task_struct *p)
+ 	p->tickets = (int)(stride_random() % STRIDE_MAX_TICKETS) + 1;
+ 	p->stride = STRIDE_MULTIPLIER / p->tickets;
+ 	p->pass = 0;	/* raised to stride_global_pass when it is enqueued */
+-	/* TODO(Person 3 - Part C): reset per-task instrumentation fields. */
++	p->sched_dispatches = 0;
++	p->sched_wait_start = jiffies;
++	p->sched_wait_total = 0;
+ }
+ 
+ /* Called from update_process_times() (timer interrupt) for p->pid != 0. */
+@@ -408,6 +410,7 @@ static inline void add_to_runqueue(struct task_struct * p)
+ 	/* Stride: a newcomer / woken sleeper may not lag behind the others */
+ 	if (stride_enabled && p->pass < stride_global_pass)
+ 		p->pass = stride_global_pass;
++	p->sched_wait_start = jiffies;	/* Part C: runnable from now on */
+ 	list_add_tail(&p->run_list, &runqueue_head);
+ 	nr_running++;
+ }
+@@ -730,9 +733,14 @@ repeat_schedule:
+ 	}
+ 
+ stride_picked:
+-	/* TODO(Person 3 - Part C): instrumentation hook, e.g.
+-	 *   if (next != prev) next->sched_dispatches++;
+-	 * plus waiting-time bookkeeping (works for BOTH schedulers). */
++	if (next != prev) {
++		if (prev->pid && prev->state == TASK_RUNNING)
++			prev->sched_wait_start = jiffies;
++		if (next->pid) {
++			next->sched_dispatches++;
++			next->sched_wait_total += jiffies - next->sched_wait_start;
++		}
++	}
+ 
+ 	/*
+ 	 * from this point on nothing can prevent us from
