@@ -5,7 +5,7 @@ Bu repo, Linux 2.4.27 kernel'ine **Stride scheduling** eklediğimiz dönem proje
 | Part | Konu | Sorumlu | Durum |
 |---|---|---|---|
 | **A** | Stride scheduler çekirdeği | 1. kişi | ✅ **Tamamlandı, VM'de test edildi** |
-| **B** | `set_stride` / `get_ticket` system call'ları, wrapper'lar, test programı | 2. kişi | ⬜ İskelet hazır |
+| **B** | `set_stride` / `get_ticket` system call'ları, wrapper'lar, test programı | 2. kişi |✅ **Tamamlandı, VM'de test edildi** |
 | **C** | Ölçüm (instrumentation), deneyler, grafikler, rapor | 3. kişi | ✅ **Deneyler ve analiz tamamlandı** (rapor bölümü ekipte) |
 
 Ayrıntılı görev listesi: [docs/TODO.md](docs/TODO.md)
@@ -103,14 +103,14 @@ Stride, CPU süresini biletlerle orantılı dağıttı ve iki test durumunda da 
 ## 4. Sıradaki işler
 
 ### 2. kişi – Part B: System call'lar
-1. [linux/kernel/stride_syscalls.c](linux/kernel/stride_syscalls.c) içindeki TODO'ları doldur:
+1. ✅ [linux/kernel/stride_syscalls.c](linux/kernel/stride_syscalls.c) içindeki TODO'lar dolduruldu:
    - `sys_set_stride(int on)`: `on` 0 ya da 1 değilse `-EINVAL`, aksi halde `return stride_set_enabled(on);`
    - `sys_get_ticket(pid_t pid)`: `tasklist_lock` altında `find_task_by_pid()`; bulamazsa `-ESRCH`. `pid == 0` ise çağıran süreç.
-2. `kernel/Makefile` → `obj-y += stride_syscalls.o`
-3. `arch/i386/kernel/entry.S` → 259 (Phase 1'deki `getProcessInfoF26`) satırının arkasına **260** `sys_set_stride`, **261** `sys_get_ticket`.
-4. `include/asm-i386/unistd.h` **ve** VM'deki `/usr/include/asm/unistd.h` → `__NR_set_stride 260`, `__NR_get_ticket 261` (`NR_syscalls = 270`, yer var).
-5. [user/stride.h](user/stride.h) wrapper'larını kontrol et, [user/stride_test.c](user/stride_test.c)'yi tamamla (dosyadaki 7 maddelik kontrol listesi).
-6. VM'de derle, boot et, test çıktısını rapora ekle. Değişiklikleri `patches/partB-syscalls.patch` olarak kaydet.
+2. ✅ `kernel/Makefile` → `obj-y += stride_syscalls.o` eklendi.
+3. ✅ `arch/i386/kernel/entry.S` → 259 (`getProcessInfoF26`) arkasına **260** `sys_set_stride`, **261** `sys_get_ticket` eklendi.
+4. ✅ `include/asm-i386/unistd.h` ve VM'deki `/usr/include/asm/unistd.h` → `__NR_set_stride 260`, `__NR_get_ticket 261` tanımlandı.
+5. ✅ [user/stride.h](user/stride.h) wrapper'ları kontrol edildi, [user/stride_test.c](user/stride_test.c) tamamlandı.
+6. ✅ VM'de derlendi, boot edilip test edildi ve değişiklikler [patches/partB-syscalls.patch](patches/partB-syscalls.patch) olarak kaydedildi.
 
 ### 3. kişi – Part C: Ölçüm ve rapor
 1. ✅ [user/loadgen.c](user/loadgen.c): 10 çocuk süreç, pipe bariyeri, `ITIMER` ile CPU ölçümü.
