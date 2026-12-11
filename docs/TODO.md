@@ -8,7 +8,7 @@ Bu klasördeki `orig/` dosyaları kernel.org'daki vanilla 2.4.27'dir.
 |---|---|
 | `orig/` | Dokunulmamış 2.4.27 dosyaları (diff tabanı) |
 | `linux/` | Değiştirilmiş kernel dosyaları (kernel ağacıyla aynı yollar) |
-| `patches/partA-stride.patch` | Part A değişikliklerinin tamamı (`orig` → `linux`) |
+| `patches/` | `partA-stride.patch`, `partB-syscalls.patch`, `partC-instrumentation.patch` (`orig` → `linux`) |
 | `user/` | Syscall wrapper'ları, test programı, yük üreteci |
 | `module/` | `/proc/stride_stats` modülü (Part C) |
 | `analysis/` | Host'ta çalışan grafik/analiz scripti |
@@ -56,26 +56,31 @@ Derleme lab PDF'iyle aynı: `make dep && make clean && make bzImage && make modu
 
 ---
 
-## ⬜ 2. Kişi – Part B: System call'lar
-- [ ] `linux/kernel/stride_syscalls.c` içindeki TODO'ları doldur (`sys_set_stride`, `sys_get_ticket`). Gerekli kilitleri ve sıfırlamayı yapan `stride_set_enabled()` hazır.
-- [ ] `kernel/Makefile`: `obj-y += stride_syscalls.o`
-- [ ] `arch/i386/kernel/entry.S`: 259'un (getProcessInfoF26) arkasına 260 `sys_set_stride`, 261 `sys_get_ticket`
-- [ ] `include/asm-i386/unistd.h` **ve** VM'deki `/usr/include/asm/unistd.h`: `__NR_set_stride 260`, `__NR_get_ticket 261` (`NR_syscalls` = 270, yer var)
-- [ ] `user/stride.h` wrapper'ları kontrol et, `user/stride_test.c`'yi tamamla (içindeki 7 maddelik kontrol listesi)
-- [ ] Değişiklikleri `patches/partB-syscalls.patch` olarak kaydet: `diff -ruN orig linux`. Bunun için önce değiştirilecek orijinal dosyaları `orig/`'a kopyala.
-- [ ] VM'de derleme + boot + `stride_test` çıktısını rapora ekle
 
-## ⬜ 3. Kişi – Part C: Ölçüm ve rapor
-- [ ] `user/loadgen.c`: 10 çocuk, `i = (i + 1) % 1000`, `getitimer()` + `get_ticket()`, süreç başına sonuç dosyası. Çocuklar aynı anda başlatılmalı (pipe bariyeri).
-- [ ] Kernel instrumentation: `sched.h`'teki TODO alanları (dispatch sayısı, bekleme süresi). `sched.c`'de `stride_picked:` etiketindeki ve `stride_init_task()` içindeki TODO'lar. Bu kod **her iki scheduler** için de çalışmalı ki karşılaştırma yapılabilsin.
-- [ ] `module/stride_stats.c`: `/proc/stride_stats`. Gerekirse `kernel/ksyms.c`'ye `EXPORT_SYMBOL`.
-- [ ] Deneyler: Linux scheduler (`set_stride(0)`) ve Stride (`set_stride(1)`) ile aynı yük, birkaç tekrar.
-- [ ] `analysis/analyze.py`: CPU-time histogramı, beklenen (`tickets/Σtickets`) ve gerçek pay karşılaştırması + hata, throughput, ortalama bekleme süresi.
-- [ ] Rapor + teslim zip'i (`linux/`, `user/`, `module/`, `patches/`)
 
-### Rapordaki teorik sorular için notlar (2.4.27 `sched.c`'den)
-- **Mevcut mekanizma:** SCHED_FIFO/RR için `goodness = 1000 + rt_priority`. SCHED_OTHER için `goodness = counter + 20 - nice` (+1 aynı mm, +PROC_CHANGE_PENALTY aynı CPU), `counter == 0` ise 0. En yüksek goodness seçilir. Runqueue'daki herkesin counter'ı 0 olunca **tüm** süreçler için `counter = counter/2 + NICE_TO_TICKS(nice)` hesaplanır. Her tick'te `--counter`, 0'a inince `need_resched`.
+## ✅ 2. Kişi – Part B: System call'lar (TAMAMLANDI ve VM'de TEST EDİLDİ)
+- [x] `linux/kernel/stride_syscalls.c`: `sys_set_stride` (`-EINVAL`, root değilse `-EPERM`), `sys_get_ticket` (`-ESRCH`, `pid 0` = çağıran)
+- [x] `kernel/Makefile`: `obj-y += stride_syscalls.o`
+- [x] `arch/i386/kernel/entry.S`: 260 `sys_set_stride`, 261 `sys_get_ticket`
+- [x] `include/asm-i386/unistd.h` ve VM'deki `/usr/include/asm/unistd.h`: `__NR_set_stride 260`, `__NR_get_ticket 261` (`NR_syscalls` = 270, yer var)
+- [x] `user/stride.h` wrapper'ları, `user/stride_test.c` (7/7 PASS)
+- [x] `patches/partB-syscalls.patch`
+- [x] VM'de derleme + boot + test, sonuçlar raporda (Tablo 3.5)
+
+## ✅ 3. Kişi – Part C: Ölçüm ve rapor
+- [x] `user/loadgen.c`: 10 çocuk, `i = (i + 1) % 1000`, `getitimer()` + `get_ticket(0)`, pipe bariyeri
+- [x] Kernel instrumentation (dispatch sayısı, bekleme süresi), her iki scheduler için
+- [x] `module/stride_stats.c`: `/proc/stride_stats`
+- [x] Deneyler: Linux ve Stride, 10 tekrar; TR01 test durumları 1 ve 2
+- [x] `analysis/analyze.py`, `analysis/tr01_mse.py`
+- [x] Rapor taslağı (teorik sorular Bölüm 4'te)
+- [ ] `/proc/stride_stats` Linux örneği rapora (Tablo 3.4'ün Linux sürümü)
+- [ ] Teslim zip'i (`linux/`, `user/`, `module/`, `patches/`)
+
+### Rapordaki teorik sorular için notlar (2.4.27 `sched.c`'den) – rapora işlendi (Bölüm 4)
+- **Mevcut mekanizma:** SCHED_FIFO/RR için `goodness = 1000 + rt_priority`. SCHED_OTHER için `goodness = counter + 20 - nice` (+1 aynı mm, +PROC_CHANGE_PENALTY aynı CPU), `counter == 0` ise 0. En yüksek goodness seçilir. Runqueue'daki herkesin counter'ı 0 olunca **tüm** süreçler için `counter = counter/2 + NICE_TO_TICKS(nice)` hesaplanır. Her tick'te `--counter`, 0'a inince `need_resched` (SCHED_FIFO hariç). Uyanan süreç goodness'i yüksekse çalışanı keser (`reschedule_idle`).
 - **Starvation:** Evet. Hazırda bekleyen bir SCHED_FIFO/RR süreci varken SCHED_OTHER süreçleri hiç çalışamaz. SCHED_OTHER kendi içinde starvation'sız.
-- **Aging:** Evet. Recalculation uyuyan süreçleri de kapsar. Uyuyanın counter'ı `c → c/2 + T` serisiyle `2T`'ye yakınsar.
+- **Aging:** Evet. Recalculation uyuyan süreçleri de kapsar. Uyuyanın counter'ı `c → c/2 + T` serisiyle tam sayı bölmede `2T − 1`'de durur (nice 0: 6 → 9 → 10 → 11).
 - **I/O-bound favoritism:** Evet. Az CPU kullananın counter'ı birikir, goodness'i yüksek olur, uyandığında öne geçer.
 - **Hepsi CPU-bound ve SCHED_OTHER ise:** pay_i = `NICE_TO_TICKS(nice_i) / Σ NICE_TO_TICKS(nice_j)`, burada `NICE_TO_TICKS(n) = TICK_SCALE(20 - n) + 1`. `TICK_SCALE` **HZ**'ye bağlı (HZ=100 → `x >> 2`, yani nice 0 → 6 tick).
+
