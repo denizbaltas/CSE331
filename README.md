@@ -103,14 +103,22 @@ Stride, CPU süresini biletlerle orantılı dağıttı ve iki test durumunda da 
 ## 4. Sıradaki işler
 
 ### 2. kişi – Part B: System call'lar
-1. ✅ [linux/kernel/stride_syscalls.c](linux/kernel/stride_syscalls.c) içindeki TODO'lar dolduruldu:
-   - `sys_set_stride(int on)`: `on` 0 ya da 1 değilse `-EINVAL`, aksi halde `return stride_set_enabled(on);`
+1. ✅ [linux/kernel/stride_syscalls.c](linux/kernel/stride_syscalls.c):
+   - `sys_set_stride(int on)`: `on` 0 ya da 1 değilse `-EINVAL`, çağıranın `CAP_SYS_NICE` yetkisi yoksa (root değilse) `-EPERM`, aksi halde `return stride_set_enabled(on);` (önceki durumu döner).
    - `sys_get_ticket(pid_t pid)`: `tasklist_lock` altında `find_task_by_pid()`; bulamazsa `-ESRCH`. `pid == 0` ise çağıran süreç.
 2. ✅ `kernel/Makefile` → `obj-y += stride_syscalls.o` eklendi.
 3. ✅ `arch/i386/kernel/entry.S` → 259 (`getProcessInfoF26`) arkasına **260** `sys_set_stride`, **261** `sys_get_ticket` eklendi.
 4. ✅ `include/asm-i386/unistd.h` ve VM'deki `/usr/include/asm/unistd.h` → `__NR_set_stride 260`, `__NR_get_ticket 261` tanımlandı.
-5. ✅ [user/stride.h](user/stride.h) wrapper'ları kontrol edildi, [user/stride_test.c](user/stride_test.c) tamamlandı.
-6. ✅ VM'de derlendi, boot edilip test edildi ve değişiklikler [patches/partB-syscalls.patch](patches/partB-syscalls.patch) olarak kaydedildi.
+5. ✅ [user/stride.h](user/stride.h): `_syscall1` ile `set_stride()` ve `get_ticket()` wrapper'ları.
+6. ✅ [user/stride_test.c](user/stride_test.c): iki syscall'ı kullanan 7 test (root ile çalıştırılır):
+   1. `get_ticket(0)` ve `get_ticket(getpid())` aynı değeri döner (1–100)
+   2. `get_ticket(1)` init'in biletini döner
+   3. Olmayan PID → `-1`, `errno = ESRCH`
+   4. 3 çocuk fork edilir, her birinin bileti 1–100 arası
+   5. Art arda iki `set_stride(1)` → önceki durum `0`, sonra `1`
+   6. Stride açıkken `sched_setscheduler(0, SCHED_FIFO, ...)` etkisiz, policy `SCHED_OTHER` kalır
+   7. `set_stride(0)` → `1` döner (Linux'a geri döner), `set_stride(5)` → `-1`, `errno = EINVAL`
+7. ✅ VM'de derlendi, boot edilip test edildi (7/7 PASS) ve değişiklikler [patches/partB-syscalls.patch](patches/partB-syscalls.patch) olarak kaydedildi.
 
 ### 3. kişi – Part C: Ölçüm ve rapor
 1. ✅ [user/loadgen.c](user/loadgen.c): 10 çocuk süreç, pipe bariyeri, `ITIMER` ile CPU ölçümü.
